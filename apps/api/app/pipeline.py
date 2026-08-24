@@ -8,7 +8,7 @@ import re
 from . import db, quality
 from .analyzer import analyze, words
 from .provider import InferenceProvider
-from .spans import escape_close_tags, protect, restore
+from .spans import PLACEHOLDER_RE, escape_close_tags, protect, restore
 from .styles import extract_features, match_report, profile_prompt_block
 
 PIPELINE_VERSION = "1.0.0"
@@ -40,6 +40,7 @@ rules:
 - Keep paragraph structure and heading lines unchanged.
 - Do not add facts, opinions, citations, examples or anecdotes that are not in the source.
 - Do not remove information.
+- Tokens like {{{{TOKEN}}}} are protected placeholders. You MUST copy each of these into your output, unchanged, in a position that keeps the sentence grammatical: {tokens}
 - Output ONLY the rewritten text. No preamble, no commentary, no markdown fences unless the source has them.
 </CONFIG>
 {style_block}
@@ -49,7 +50,7 @@ rules:
 
 REPAIR_SUFFIX = """
 Your previous output violated constraints: {problems}
-Rewrite again obeying every constraint above exactly."""
+Rewrite again. Copy every required protected token exactly as written."""
 
 
 def _chunks(text: str, limit: int) -> list[str]:
@@ -70,11 +71,14 @@ def _rewrite(provider: InferenceProvider, doc: str, mode: str, style_block: str,
              temperature: float, problems: str | None = None) -> str:
     doc = escape_close_tags(doc)
     cfg = MODES.get(mode, MODES["natural"])
+    tokens = ", ".join(sorted(set(PLACEHOLDER_RE.findall(doc) and
+                                  [f"{{{{{{{k}_{n}}}}}}}" for k, n in PLACEHOLDER_RE.findall(doc)])) or ["(none)"])
     instruction = REWRITE_INSTRUCTION.format(
         mode=mode,
         formality=cfg["formality"] if cfg["formality"] is not None else "match source",
         contractions=cfg["contractions"] if cfg["contractions"] != "match_profile" else "as in style profile",
         concision=cfg["concision"] if cfg["concision"] is not None else "match source",
+        tokens=tokens,
         style_block=style_block,
         document=doc,
     )
@@ -84,6 +88,7 @@ def _rewrite(provider: InferenceProvider, doc: str, mode: str, style_block: str,
 
 
 def _strip_code_fence(out: str, had_fences: bool) -> str:
+    out = re.sub(r"^<think>[\s\S]*?</think>\s*", "", out)
     m = re.fullmatch(r"```[\w-]*\n([\s\S]*?)\n?```", out.strip())
     if m:
         return m.group(1)

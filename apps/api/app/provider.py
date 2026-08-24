@@ -19,10 +19,30 @@ class InferenceProvider(Protocol):
 class OllamaProvider:
     name = "ollama"
 
+    # ponytail: qwen3:4b thinks endlessly at ~12 tok/s on 8GB M2; prefer a fast
+    # non-thinking instruct model when installed. Override with OLLAMA_MODEL.
+    PREFERENCE = ["llama3.2:3b", "qwen3:4b", "qwen3:8b", "qwen3:14b"]
+
     def __init__(self, model: str | None = None, host: str | None = None):
-        self.model = model or os.getenv("OLLAMA_MODEL", "qwen3:4b")
         self.host = host or os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434")
-        self.timeout = float(os.getenv("OLLAMA_TIMEOUT", "300"))
+        self.timeout = float(os.getenv("OLLAMA_TIMEOUT", "600"))
+        if model:
+            self.model = model
+        elif env := os.getenv("OLLAMA_MODEL"):
+            self.model = env
+        else:
+            installed = {m.split(":")[0] for m in self._tags()}
+            self.model = next(
+                (m for m in self.PREFERENCE if m.split(":")[0] in installed),
+                "llama3.2:3b",
+            )
+
+    def _tags(self) -> list[str]:
+        try:
+            r = httpx.get(f"{self.host}/api/tags", timeout=3)
+            return [m["name"] for m in r.json().get("models", [])]
+        except (httpx.HTTPError, ValueError):
+            return []
 
     def available(self) -> bool:
         try:
@@ -32,22 +52,26 @@ class OllamaProvider:
             return False
 
     def installed_models(self) -> list[str]:
-        try:
-            r = httpx.get(f"{self.host}/api/tags", timeout=3)
-            return [m["name"] for m in r.json().get("models", [])]
-        except (httpx.HTTPError, ValueError):
-            return []
+        return self._tags()
 
     def generate(self, system: str, prompt: str, *, temperature: float = 0.7) -> str:
+        payload: dict = {
+            "model": self.model,
+            "system": system,
+            "prompt": prompt,
+            "stream": False,
+            "options": {
+                "temperature": temperature,
+                # ponytail: hard token cap so a rambling model can't stall a request
+                "num_predict": int(os.getenv("OLLAMA_NUM_PREDICT", "2048")),
+            },
+        }
+        if self.model.startswith("qwen3"):
+            # ponytail: qwen3 ships with thinking mode on; ~10x slower for no gain here
+            payload["think"] = os.getenv("OLLAMA_THINK", "false").lower() != "true"
         r = httpx.post(
             f"{self.host}/api/generate",
-            json={
-                "model": self.model,
-                "system": system,
-                "prompt": prompt,
-                "stream": False,
-                "options": {"temperature": temperature},
-            },
+            json=payload,
             timeout=self.timeout,
         )
         r.raise_for_status()

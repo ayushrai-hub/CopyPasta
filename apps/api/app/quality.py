@@ -64,8 +64,8 @@ def check(original: str, transformed: str, provider=None) -> Report:
         rep.protected_span_integrity = False
         warn({"check": "placeholders", "detail": "unrestored placeholders remain"})
 
-    orig_nums = sorted(NUMBER_RE.findall(original))
-    out_nums = sorted(NUMBER_RE.findall(transformed))
+    orig_nums = sorted(n.strip(",") for n in NUMBER_RE.findall(original))
+    out_nums = sorted(n.strip(",") for n in NUMBER_RE.findall(transformed))
     if orig_nums != out_nums:
         rep.numbers_preserved = False
         warn({"check": "numbers", "detail": f"{orig_nums} != {out_nums}"})

@@ -101,11 +101,11 @@ def system():
 
 
 def _recommend(installed: list[str]) -> str:
-    if any(m == "qwen3:4b" or m.startswith("qwen3:4b") for m in installed):
-        return "qwen3:4b"
-    if any(m.startswith("qwen3") for m in installed):
-        return next(m for m in installed if m.startswith("qwen3"))
-    return "qwen3:4b"
+    bases = {m.split(":")[0] for m in installed}
+    for pref in OllamaProvider.PREFERENCE:
+        if pref.split(":")[0] in bases:
+            return next(m for m in installed if m.startswith(pref.split(":")[0]))
+    return "llama3.2:3b"
 
 
 @app.get("/api/v1/models")
