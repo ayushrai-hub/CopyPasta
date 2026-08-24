@@ -11,6 +11,15 @@ import pytest
 from app.provider import MockProvider
 
 
+@pytest.fixture(autouse=True)
+def isolated_db(tmp_path, monkeypatch):
+    """Never touch the user's real database from tests."""
+    from app import db
+
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "test.db"))
+    db.init_db()
+
+
 @pytest.fixture()
 def mock_provider():
     return MockProvider()
