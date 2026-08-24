@@ -21,7 +21,7 @@ class OllamaProvider:
 
     # ponytail: qwen3:4b thinks endlessly at ~12 tok/s on 8GB M2; prefer a fast
     # non-thinking instruct model when installed. Override with OLLAMA_MODEL.
-    PREFERENCE = ["llama3.2:3b", "qwen3:4b", "qwen3:8b", "qwen3:14b"]
+    PREFERENCE: tuple[str, ...] = ("llama3.2:3b", "qwen3:4b", "qwen3:8b", "qwen3:14b")
 
     def __init__(self, model: str | None = None, host: str | None = None):
         self.host = host or os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434")
